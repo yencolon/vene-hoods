@@ -1,0 +1,141 @@
+.page {
+  padding: 10px;
+}
+
+.page header {
+  margin-bottom: 16px;
+}
+
+.ve-wrap {
+  position: relative;
+}
+
+.ve-map {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: grab;
+  touch-action: none; /* let us own pinch/drag instead of the browser scrolling */
+  overflow: hidden;
+  background: #000;
+}
+
+.ve-map:active {
+  cursor: grabbing;
+}
+
+.ve-controls {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  z-index: 1;
+}
+
+.ve-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.ve-range input[type="range"] {
+  width: 80px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.ve-range span {
+  min-width: 1.8em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.ve-controls button {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  min-width: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.ve-controls button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.ve-states path {
+  /* Solid black fill so clicks anywhere inside the polygon hit-test (SVG
+     `fill: none` would only register clicks on the stroke). Visually it's
+     identical to the black map background. */
+  fill: #000;
+  stroke: #fff;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: fill 120ms ease;
+}
+
+.ve-states path:hover {
+  fill: rgba(255, 255, 255, 0.08);
+}
+
+.ve-states path.is-other {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+/* Country-only view: hide internal state borders. With no strokes anywhere,
+   give the polygons a faint white fill so the country silhouette is still
+   visible against the black background. */
+.ve-wrap.is-country .ve-states path {
+  stroke: none;
+  fill: rgba(255, 255, 255, 0.15);
+}
+.ve-wrap.is-country .ve-states path:hover {
+  fill: rgba(255, 255, 255, 0.15);
+}
+
+/* Map-off view: hide every state polygon. Only place markers remain on the
+   black background. */
+.ve-wrap.is-empty .ve-states {
+  display: none;
+}
+
+.ve-places circle {
+  fill: #fff;
+  pointer-events: none;
+}
+
+.ve-places text {
+  font-family: var(--sans);
+  font-weight: 500;
+  letter-spacing: normal; /* don't inherit body's user-unit letter-spacing */
+  text-anchor: middle;
+  dominant-baseline: middle;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #000;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  user-select: none;
+}
