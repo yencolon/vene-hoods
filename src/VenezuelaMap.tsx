@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as RPointerEvent,
@@ -20,6 +21,14 @@ type StateFeature = {
 type StateFC = { type: "FeatureCollection"; features: StateFeature[] };
 
 type Kind = "capital" | "city" | "town" | "village" | "hamlet";
+const ALL_KINDS: Kind[] = ["capital", "city", "town", "village", "hamlet"];
+const KIND_LABEL: Record<Kind, string> = {
+  capital: "Capitals",
+  city: "Cities",
+  town: "Towns",
+  village: "Villages",
+  hamlet: "Hamlets",
+};
 type Place = {
   name: string;
   lon: number;
@@ -246,14 +255,18 @@ function bbox(fc: StateFC) {
   return { minX, minY, maxX, maxY };
 }
 
-function makeProject(b: ReturnType<typeof bbox>): Project {
+function makeProject(
+  b: ReturnType<typeof bbox>,
+  w: number,
+  h: number,
+): Project {
   const centerLat = (b.minY + b.maxY) / 2;
   const kx = Math.cos((centerLat * Math.PI) / 180);
   const dx = (b.maxX - b.minX) * kx;
   const dy = b.maxY - b.minY;
-  const scale = Math.min((W - 2 * PAD) / dx, (H - 2 * PAD) / dy);
-  const offX = (W - dx * scale) / 2;
-  const offY = (H - dy * scale) / 2;
+  const scale = Math.min((w - 2 * PAD) / dx, (h - 2 * PAD) / dy);
+  const offX = (w - dx * scale) / 2;
+  const offY = (h - dy * scale) / 2;
   return (lon, lat) => [
     offX + (lon - b.minX) * kx * scale,
     offY + (b.maxY - lat) * scale,
@@ -276,11 +289,9 @@ function pathFor(f: StateFeature, project: Project) {
 
 type View = { x: number; y: number; w: number; h: number };
 const INITIAL_VIEW: View = { x: 0, y: 0, w: W, h: H };
-const MIN_W = W * 0.0005; // ~2000× zoom in
-const MAX_W = W * 4;
 
-function clampZoom(w: number) {
-  return Math.min(MAX_W, Math.max(MIN_W, w));
+function clampZoom(w: number, minW: number, maxW: number) {
+  return Math.min(maxW, Math.max(minW, w));
 }
 
 export default function VenezuelaMap() {
@@ -288,11 +299,17 @@ export default function VenezuelaMap() {
   const [extraPlaces, setExtraPlaces] = useState<Place[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>(INITIAL_VIEW);
+  const [containerSize, setContainerSize] = useState({ w: W, h: H });
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const initializedRef = useRef(false);
   const [mode, setMode] = useState<"states" | "country" | "none">("states");
-  const [markers, setMarkers] = useState<"auto" | "dots" | "names">("auto");
+  const [markers, setMarkers] = useState<"auto" | "dots">("auto");
   const [selected, setSelected] = useState<string | null>(null);
   const [labelSize, setLabelSize] = useState(BASE_FS);
   const [dotSize, setDotSize] = useState(DOT_R);
+  const [kindFilter, setKindFilter] = useState<Set<Kind>>(
+    () => new Set(ALL_KINDS),
+  );
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     x: number;
@@ -302,6 +319,22 @@ export default function VenezuelaMap() {
     pointerId: number;
     captured: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const ro = new ResizeObserver((entries) => {
+      const { width, height } = entries[0].contentRect;
+      if (width < 1 || height < 1) return;
+      setContainerSize({ w: width, h: height });
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        setView({ x: 0, y: 0, w: width, h: height });
+      }
+    });
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     fetch("/venezuela-states.json")
@@ -332,8 +365,10 @@ export default function VenezuelaMap() {
       const py = (e.clientY - rect.top) / rect.height;
       const factor = Math.exp(e.deltaY * 0.0015);
       setView((v) => {
-        const newW = clampZoom(v.w * factor);
-        const newH = newW * (H / W);
+        const minW = containerSize.w * 0.0005;
+        const maxW = containerSize.w * 4;
+        const newW = clampZoom(v.w * factor, minW, maxW);
+        const newH = newW * (containerSize.h / containerSize.w);
         const mx = v.x + px * v.w;
         const my = v.y + py * v.h;
         return {
@@ -388,51 +423,93 @@ export default function VenezuelaMap() {
 
   function zoomBy(factor: number) {
     setView((v) => {
-      const newW = clampZoom(v.w * factor);
-      const newH = newW * (H / W);
+      const minW = containerSize.w * 0.0005;
+      const maxW = containerSize.w * 4;
+      const newW = clampZoom(v.w * factor, minW, maxW);
+      const newH = newW * (containerSize.h / containerSize.w);
       const cx = v.x + v.w / 2;
       const cy = v.y + v.h / 2;
       return { x: cx - newW / 2, y: cy - newH / 2, w: newW, h: newH };
     });
   }
 
+  // Memoize all geometry that doesn't depend on `view`. These are the heavy
+  // computations (12k projections, 25 polygon path strings) — pinning them via
+  // useMemo means panning and zooming don't redo them.
+  const bboxFc = useMemo(() => (fc ? bbox(fc) : null), [fc]);
+  const project = useMemo(
+    () =>
+      bboxFc ? makeProject(bboxFc, containerSize.w, containerSize.h) : null,
+    [bboxFc, containerSize.w, containerSize.h],
+  );
+  const allPlaces = useMemo<Place[]>(() => {
+    const capitalNames = new Set(CAPITALS.map((c) => c.name));
+    return [
+      ...CAPITALS,
+      ...extraPlaces.filter((p) => !capitalNames.has(p.name)),
+    ];
+  }, [extraPlaces]);
+  const placesToShow = useMemo(
+    () =>
+      (selected
+        ? allPlaces.filter((p) => p.state && norm(p.state) === norm(selected))
+        : allPlaces
+      ).filter((p) => kindFilter.has(p.kind)),
+    [allPlaces, selected, kindFilter],
+  );
+  const statePaths = useMemo(
+    () =>
+      fc && project
+        ? fc.features.map((f) => ({
+            name: f.properties.NAME_1,
+            d: pathFor(f, project),
+          }))
+        : [],
+    [fc, project],
+  );
+  const projectedPlaces = useMemo(() => {
+    if (!project) return [];
+    return placesToShow.map((p) => {
+      const [x, y] = project(p.lon, p.lat);
+      return { p, x, y };
+    });
+  }, [placesToShow, project]);
+
+  function toggleKind(kind: Kind) {
+    setKindFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      return next;
+    });
+  }
+
   if (error) return <p role="alert">Could not load map: {error}</p>;
   if (!fc) return <p>Loading map…</p>;
 
-  const project = makeProject(bbox(fc));
-  const k = view.w / W;
+  const k = view.w / containerSize.w;
 
-  // Capitals override any matching place (same name) so we don't draw two dots
-  // for, e.g., Cumaná.
-  const capitalNames = new Set(CAPITALS.map((c) => c.name));
-  const allPlaces: Place[] = [
-    ...CAPITALS,
-    ...extraPlaces.filter((p) => !capitalNames.has(p.name)),
-  ];
+  // Viewport-cull with a 50% margin in each direction. Off-screen places stay
+  // rendered for small pans (no DOM churn) but huge swaths of the country
+  // outside the view never reach the DOM.
+  const cullMin = view.x - view.w * 0.5;
+  const cullMaxX = view.x + view.w * 1.5;
+  const cullMinY = view.y - view.h * 0.5;
+  const cullMaxY = view.y + view.h * 1.5;
+  const visiblePlaces = projectedPlaces.filter(
+    (q) =>
+      q.x >= cullMin && q.x <= cullMaxX && q.y >= cullMinY && q.y <= cullMaxY,
+  );
 
-  const placesToShow = selected
-    ? allPlaces.filter((p) => p.state && norm(p.state) === norm(selected))
-    : allPlaces;
-
-  // Project once and remember which places fall inside the current viewport so
-  // the density calculation below isn't biased by everything off-screen.
-  const projected = placesToShow.map((p) => {
-    const [x, y] = project(p.lon, p.lat);
-    const inView =
-      x >= view.x &&
-      x <= view.x + view.w &&
-      y >= view.y &&
-      y <= view.y + view.h;
-    return { p, x, y, inView };
-  });
-  const visibleCount = projected.reduce((n, q) => n + (q.inView ? 1 : 0), 0);
-
-  // Auto font size: full size up to TARGET_COUNT, then 1/sqrt scale, floored.
+  // Density estimate from total filtered count and zoom only — independent of
+  // the current pan position, so dragging doesn't keep mutating fontSize on
+  // every visible label (the previous in-viewport count did exactly that).
+  const estCount = Math.max(1, placesToShow.length * k * k);
   const autoFs =
-    visibleCount <= TARGET_COUNT
+    estCount <= TARGET_COUNT
       ? labelSize
-      : Math.max(MIN_FS, labelSize * Math.sqrt(TARGET_COUNT / visibleCount));
-  const labelFs = markers === "names" ? labelSize : autoFs;
+      : Math.max(MIN_FS, labelSize * Math.sqrt(TARGET_COUNT / estCount));
+  const labelFs = autoFs;
   const showAsDot = markers === "dots";
 
   function selectState(name: string) {
@@ -445,7 +522,7 @@ export default function VenezuelaMap() {
     for (const poly of polygonsOf(feature.geometry)) {
       for (const ring of poly) {
         for (const [lon, lat] of ring) {
-          const [x, y] = project(lon, lat);
+          const [x, y] = project!(lon, lat);
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;
@@ -453,12 +530,13 @@ export default function VenezuelaMap() {
         }
       }
     }
-    const aspect = W / H;
+    const aspect = containerSize.w / containerSize.h;
     const padFactor = 1.15;
     const bw = (maxX - minX) * padFactor;
     const bh = (maxY - minY) * padFactor;
-    // Pick the smallest viewW that contains the bbox and matches the SVG aspect.
-    const viewW = clampZoom(Math.max(bw, bh * aspect));
+    const minW = containerSize.w * 0.0005;
+    const maxW = containerSize.w * 4;
+    const viewW = clampZoom(Math.max(bw, bh * aspect), minW, maxW);
     const viewH = viewW / aspect;
     setView({
       x: (minX + maxX) / 2 - viewW / 2,
@@ -470,12 +548,13 @@ export default function VenezuelaMap() {
   }
 
   function resetView() {
-    setView(INITIAL_VIEW);
+    setView({ x: 0, y: 0, w: containerSize.w, h: containerSize.h });
     setSelected(null);
   }
 
   return (
     <div
+      ref={wrapRef}
       className={`ve-wrap${
         mode === "country" ? " is-country" : mode === "none" ? " is-empty" : ""
       }`}
@@ -494,34 +573,58 @@ export default function VenezuelaMap() {
         <button type="button" onClick={resetView}>
           {selected ? "Show all" : "Reset"}
         </button>
-        <button
-          type="button"
-          onClick={() =>
-            setMode((m) =>
-              m === "states" ? "country" : m === "country" ? "none" : "states",
-            )
-          }
-          title="Cycle: state borders / country silhouette / no map"
-        >
-          Map:{" "}
-          {mode === "states"
-            ? "States"
-            : mode === "country"
-              ? "Country"
-              : "Off"}
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            setMarkers((m) =>
-              m === "auto" ? "dots" : m === "dots" ? "names" : "auto",
-            )
-          }
-          title="Cycle: auto reveal by zoom / always dots / always names"
-        >
-          Markers:{" "}
-          {markers === "auto" ? "Auto" : markers === "dots" ? "Dots" : "Names"}
-        </button>
+        <div className="ve-btn-group" role="group" aria-label="Map style">
+          <button
+            type="button"
+            className={mode === "states" ? "is-active" : ""}
+            onClick={() => setMode("states")}
+          >
+            States
+          </button>
+          <button
+            type="button"
+            className={mode === "country" ? "is-active" : ""}
+            onClick={() => setMode("country")}
+          >
+            Country
+          </button>
+          <button
+            type="button"
+            className={mode === "none" ? "is-active" : ""}
+            onClick={() => setMode("none")}
+          >
+            Off
+          </button>
+        </div>
+        <div className="ve-btn-group" role="group" aria-label="Markers style">
+          <button
+            type="button"
+            className={markers === "auto" ? "is-active" : ""}
+            onClick={() => setMarkers("auto")}
+          >
+            Auto
+          </button>
+          <button
+            type="button"
+            className={markers === "dots" ? "is-active" : ""}
+            onClick={() => setMarkers("dots")}
+          >
+            Dots
+          </button>
+        </div>
+        <div className="ve-btn-group" role="group" aria-label="Filter by kind">
+          {ALL_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={kindFilter.has(kind) ? "is-active" : ""}
+              aria-pressed={kindFilter.has(kind)}
+              onClick={() => toggleKind(kind)}
+            >
+              {KIND_LABEL[kind]}
+            </button>
+          ))}
+        </div>
         <label className="ve-range">
           Label
           <input
@@ -559,19 +662,17 @@ export default function VenezuelaMap() {
         onPointerCancel={onPointerUp}
       >
         <g className="ve-states">
-          {fc.features.map((f) => (
+          {statePaths.map(({ name, d }) => (
             <path
-              key={f.properties.NAME_1}
-              d={pathFor(f, project)}
-              className={
-                selected && selected !== f.properties.NAME_1 ? "is-other" : ""
-              }
-              onClick={() => selectState(f.properties.NAME_1)}
+              key={name}
+              d={d}
+              className={selected && selected !== name ? "is-other" : ""}
+              onClick={() => selectState(name)}
             />
           ))}
         </g>
         <g className="ve-places">
-          {projected.map(({ p, x, y }) => (
+          {visiblePlaces.map(({ p, x, y }) => (
             <g
               key={`${p.kind}:${p.name}:${p.lon},${p.lat}`}
               transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}

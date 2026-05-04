@@ -1,18 +1,10 @@
-.page {
-  padding: 10px;
-}
-
-.page header {
-  margin-bottom: 16px;
-}
-
 .ve-wrap {
   position: relative;
 }
 
 .ve-map {
   width: 100%;
-  height: auto;
+  height: 100%;
   display: block;
   cursor: grab;
   touch-action: none; /* let us own pinch/drag instead of the browser scrolling */
@@ -31,9 +23,34 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 4px;
   max-width: calc(100% - 16px);
   z-index: 1;
+}
+
+.ve-btn-group {
+  display: inline-flex;
+}
+
+.ve-btn-group button {
+  border-radius: 0 !important;
+  border-right-width: 0 !important;
+}
+
+.ve-btn-group button:first-child {
+  border-radius: 6px 0 0 6px !important;
+}
+
+.ve-btn-group button:last-child {
+  border-radius: 0 6px 6px 0 !important;
+  border-right-width: 1px !important;
+}
+
+.ve-btn-group button.is-active {
+  background: var(--accent, #3b82f6);
+  color: #fff;
+  border-color: var(--accent, #3b82f6);
 }
 
 .ve-range {
