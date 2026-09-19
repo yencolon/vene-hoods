@@ -9,7 +9,10 @@
       "Bash(curl -fsSL \"https://api.github.com/repos/diazpolanco13/venezuela-strategic-map/git/trees/main?recursive=1\")",
       "Bash(npx tsc *)",
       "Bash(echo \"--- tsc exit $? ---\")",
-      "Bash(pnpm lint *)"
+      "Bash(pnpm lint *)",
+      "Bash(pnpm build *)",
+      "Bash(node --experimental-strip-types C:/Users/yenjc/AppData/Local/Temp/claude/c--Users-yenjc-Documents-React-vene-hood-v2/f865a99c-058a-41a0-acbd-375bc728cc27/scratchpad/check-svg.mjs C:/Users/yenjc/AppData/Local/Temp/claude/c--Users-yenjc-Documents-React-vene-hood-v2/f865a99c-058a-41a0-acbd-375bc728cc27/scratchpad/out.svg)",
+      "Bash(grep -v \"Use \\\\`node\")"
     ]
   }
 }

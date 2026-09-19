@@ -1,5 +1,12 @@
+/* --ve-bg / --ve-land / --ve-line / --ve-dot are set inline on .ve-wrap from
+   the color pickers; the fallbacks here are the original black-and-white
+   look. --ve-bg is the surround, --ve-land fills the state polygons. */
 .ve-wrap {
   position: relative;
+  /* Definite height, so .ve-map's `height: 100%` resolves. Without it the SVG
+     sizes itself from its viewBox aspect and overflows the viewport, and the
+     measured container size stops matching what's on screen. */
+  height: 100%;
 }
 
 .ve-map {
@@ -9,7 +16,7 @@
   cursor: grab;
   touch-action: none; /* let us own pinch/drag instead of the browser scrolling */
   overflow: hidden;
-  background: #000;
+  background: var(--ve-bg, #000);
 }
 
 .ve-map:active {
@@ -79,6 +86,116 @@
   color: var(--text);
 }
 
+/* Shared shell for the color and download groups — same chrome as .ve-range. */
+.ve-panel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.ve-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.ve-swatch input[type="color"] {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.ve-swatch input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.ve-swatch input[type="color"]::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+.ve-swatch input[type="color"]::-moz-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+
+.ve-panel select {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 4px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ve-dims {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ve-dims.is-warn {
+  color: #ef4444;
+}
+
+.ve-num {
+  width: 56px;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 4px;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ve-num:focus {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -1px;
+}
+
+/* Crop guide for print sheets: dim what falls outside the exported region and
+   outline what stays. Purely a screen aid — the export builds its own SVG. */
+.ve-crop {
+  pointer-events: none;
+}
+
+/* Fade toward the map's own background rather than toward black — a black
+   scrim is invisible on a black map, whereas this reads on any palette. */
+.ve-crop-shade {
+  fill: var(--ve-bg, #000);
+  opacity: 0.72;
+}
+
+.ve-crop rect {
+  fill: none;
+  stroke: var(--ve-dot, #fff);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.9;
+}
+
+.ve-error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
+  font-size: 12px;
+  color: #ef4444;
+}
+
 .ve-controls button {
   font: inherit;
   font-size: 14px;
@@ -98,12 +215,53 @@
   color: var(--accent);
 }
 
+/* Buttons nested in a .ve-panel sit inside existing chrome, so they drop the
+   shadow and the 32px min-width the standalone controls carry. Declared after
+   `.ve-controls button` so they win on source order at equal specificity. */
+.ve-panel button {
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.ve-panel button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ve-panel .ve-swap {
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.ve-panel .ve-preset {
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  border-width: 2px;
+  border-radius: 4px;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The inner pip previews the palette's dot color. */
+.ve-panel .ve-preset span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
 .ve-states path {
-  /* Solid black fill so clicks anywhere inside the polygon hit-test (SVG
-     `fill: none` would only register clicks on the stroke). Visually it's
-     identical to the black map background. */
-  fill: #000;
-  stroke: #fff;
+  /* Solid fill so clicks anywhere inside the polygon hit-test — SVG
+     `fill: none` would only register clicks on the stroke. */
+  fill: var(--ve-land, #000);
+  stroke: var(--ve-line, #fff);
   stroke-width: 1;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
@@ -111,7 +269,7 @@
 }
 
 .ve-states path:hover {
-  fill: rgba(255, 255, 255, 0.08);
+  fill: color-mix(in srgb, var(--ve-line, #fff) 10%, var(--ve-land, #000));
 }
 
 .ve-states path.is-other {
@@ -119,25 +277,22 @@
   pointer-events: none;
 }
 
-/* Country-only view: hide internal state borders. With no strokes anywhere,
-   give the polygons a faint white fill so the country silhouette is still
-   visible against the black background. */
-.ve-wrap.is-country .ve-states path {
-  stroke: none;
-  fill: rgba(255, 255, 255, 0.15);
-}
+/* Country-only view: hide internal state borders. The land/background contrast
+   is then the only thing drawing the country's outline. */
+.ve-wrap.is-country .ve-states path,
 .ve-wrap.is-country .ve-states path:hover {
-  fill: rgba(255, 255, 255, 0.15);
+  stroke: none;
+  fill: var(--ve-land, #000);
 }
 
 /* Map-off view: hide every state polygon. Only place markers remain on the
-   black background. */
+   background. */
 .ve-wrap.is-empty .ve-states {
   display: none;
 }
 
 .ve-places circle {
-  fill: #fff;
+  fill: var(--ve-dot, #fff);
   pointer-events: none;
 }
 
@@ -147,9 +302,9 @@
   letter-spacing: normal; /* don't inherit body's user-unit letter-spacing */
   text-anchor: middle;
   dominant-baseline: middle;
-  fill: #fff;
+  fill: var(--ve-dot, #fff);
   paint-order: stroke;
-  stroke: #000;
+  stroke: var(--ve-bg, #000);
   stroke-width: 3;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
